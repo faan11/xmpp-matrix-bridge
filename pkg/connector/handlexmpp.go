@@ -26,6 +26,11 @@ func (c *XMPPClient) handleMessage(ctx context.Context, msg *xmppproto.Message) 
 	log := zerolog.Ctx(ctx).With().Str("xmpp_message_id", msg.ID).Str("from", msg.From).Logger()
 	ctx = log.WithContext(ctx)
 
+	if msg.Event != nil {
+		// PEP notification (XEP-0163), such as a contact's new OMEMO device list.
+		c.handlePubSubEvent(ctx, msg)
+		return
+	}
 	if msg.CarbonSent != nil || msg.CarbonReceived != nil {
 		// Carbons must come from our own account, or anyone could forge messages from us.
 		from, err := jid.Parse(msg.From)
@@ -106,6 +111,10 @@ func (c *XMPPClient) handleChatMessage(ctx context.Context, msg *xmppproto.Messa
 		LogContext: func(lc zerolog.Context) zerolog.Context {
 			return lc.Str("xmpp_message_id", msg.ID).Str("contact", contact.String()).Bool("from_me", fromMe)
 		},
+	}
+
+	if msg.OMEMO != nil && c.omemo != nil && !c.decryptIncoming(ctx, msg, from, fromMe) {
+		return
 	}
 
 	c.handleChatState(msg, meta, fromMe)
@@ -286,6 +295,8 @@ func (c *XMPPClient) convertMessage(ctx context.Context, portal *bridgev2.Portal
 	}
 	if media := c.convertOOB(ctx, portal, intent, msg); media != nil {
 		part.Content = media
+	} else if media = c.convertAESGCM(ctx, portal, intent, msg); media != nil {
+		part.Content = media
 	}
 	converted := &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{part}}
 	if chat, err := xmppid.ParsePortalID(portal.ID); err == nil && msg.Reply != nil && msg.Reply.ID != "" {
@@ -305,7 +316,9 @@ func (c *XMPPClient) convertText(msg *xmppproto.Message) *event.MessageEventCont
 		MsgType: event.MsgText,
 		Body:    body,
 	}
-	if strings.HasPrefix(body, "/me ") {
+	if msg.Undecryptable {
+		content.MsgType = event.MsgNotice
+	} else if strings.HasPrefix(body, "/me ") {
 		content.MsgType = event.MsgEmote
 		content.Body = strings.TrimPrefix(body, "/me ")
 	}

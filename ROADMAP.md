@@ -11,11 +11,15 @@
   * [x] Reactions (XEP-0444)
   * [x] Typing notifications (XEP-0085)
   * [x] Read receipts (XEP-0333 displayed markers)
+  * [x] OMEMO encryption (XEP-0384 0.3) for contacts with OMEMO devices, files as `aesgcm://` (XEP-0454)
 * XMPP → Matrix
   * [x] Plain text
   * [ ] Message styling (XEP-0393) to Matrix formatting
   * [x] Attachments (XEP-0066 OOB, when the body is the URL)
-  * [ ] OMEMO-encrypted messages and files
+  * [x] OMEMO-encrypted messages and files (XEP-0384 0.3, XEP-0454)
+  * [ ] OMEMO 2 (`urn:xmpp:omemo:2`)
+  * [ ] OMEMO trust management from Matrix (fingerprints, verification); devices are trusted blindly
+  * [ ] Signed prekey rotation
   * [x] Replies (XEP-0461, fallback text stripped)
   * [x] Corrections (XEP-0308)
   * [x] Retractions (XEP-0424)

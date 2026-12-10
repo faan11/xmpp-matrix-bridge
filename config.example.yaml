@@ -1,7 +1,7 @@
 # Example config for running the bridge with docker-compose.yml.
 # Generated with `xmpp-matrix-bridge -e`, then adapted to the Compose stack:
-#   - the database URI comes from XMPPBRIDGE_DATABASE__URI (see env_config_prefix),
-#     so the Postgres password only lives in .env;
+#   - the database URI comes from XMPPBRIDGE_DATABASE__URI (see env_config_prefix) and
+#     the Postgres password from PGPASSWORD, so the password only lives in .env;
 #   - the bridge listens on 0.0.0.0 and is reached as http://xmpp-matrix-bridge:29345;
 #   - logs go to stdout only (docker compose logs).
 # At least change homeserver.address, homeserver.domain and bridge.permissions.
@@ -37,7 +37,16 @@ network:
     # addresses. Attachment URLs come from remote users, so keep this off unless the XMPP
     # server's upload service is on a private network.
     media_allow_private_ips: false
-    
+
+    # OMEMO end-to-end encryption (XEP-0384, the eu.siacs.conversations.axolotl version that
+    # Conversations, Dino, Gajim and Monal use). The bridge adds itself as one more OMEMO device
+    # of your XMPP account: it decrypts the messages encrypted for it, and encrypts messages to
+    # contacts that use OMEMO. Devices are trusted blindly, as clients do before verification.
+    # Your other clients may list the bridge as a new device to trust.
+    # Messages are decrypted on the bridge: enable end-to-bridge encryption (encryption.allow)
+    # to keep them encrypted on the Matrix side too.
+    omemo:
+        enabled: true
 
 # Config options that affect the central bridge module.
 bridge:
@@ -224,13 +233,14 @@ database:
     # The database type. "sqlite3-fk-wal" and "postgres" are supported.
     type: postgres
     # The database URI.
-    # With docker-compose.yml this is overridden by XMPPBRIDGE_DATABASE__URI, built from .env.
+    # With docker-compose.yml this is overridden by XMPPBRIDGE_DATABASE__URI, and the
+    # password is read from the PGPASSWORD environment variable (POSTGRES_PASSWORD in .env).
     #   SQLite: A raw file path is supported, but `file:<path>?_txlock=immediate` is recommended.
     #           https://github.com/mattn/go-sqlite3#connection-string
     #   Postgres: Connection string. For example, postgres://user:password@host/database?sslmode=disable
     #             To connect via Unix socket, use something like postgres:///dbname?host=/var/run/postgresql
     #             Using special characters in the password is strongly discouraged (but should work with manual URL encoding)
-    uri: postgres://xmppbridge:set-in-env@postgres/xmppbridge?sslmode=disable
+    uri: postgres://xmppbridge@postgres/xmppbridge?sslmode=disable
     # Maximum number of connections.
     max_open_conns: 5
     max_idle_conns: 1

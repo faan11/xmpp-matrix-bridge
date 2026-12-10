@@ -13,6 +13,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/status"
 	"mellium.im/xmpp/jid"
 
+	"xmppmatrixbridge/pkg/omemo"
 	"xmppmatrixbridge/pkg/xmppclient"
 	"xmppmatrixbridge/pkg/xmppid"
 	"xmppmatrixbridge/pkg/xmppproto"
@@ -37,6 +38,9 @@ type XMPPClient struct {
 	uploadLock        sync.Mutex
 	uploadService     *xmppclient.UploadService
 	uploadServiceConn *xmppclient.Client
+
+	// omemo is nil when OMEMO is disabled in the config.
+	omemo *omemoState
 }
 
 var (
@@ -55,12 +59,16 @@ func newClient(xc *XMPPConnector, login *bridgev2.UserLogin) *XMPPClient {
 	if err != nil {
 		login.Log.Err(err).Msg("Login ID is not a valid bare JID")
 	}
-	return &XMPPClient{
+	c := &XMPPClient{
 		Main:      xc,
 		UserLogin: login,
 		JID:       addr,
 		roster:    make(map[string]xmppproto.RosterItem),
 	}
+	if xc.Config.OMEMO.Enabled {
+		c.omemo = newOMEMOState(omemo.NewSQLStore(xc.Bridge.DB.Database, string(login.ID)))
+	}
+	return c
 }
 
 func (xc *XMPPConnector) dialConfig(meta *xmppid.UserLoginMetadata) xmppclient.DialConfig {
@@ -74,7 +82,7 @@ func (xc *XMPPConnector) dialConfig(meta *xmppid.UserLoginMetadata) xmppclient.D
 
 // identity is what the bridge's XMPP resources advertise in disco#info.
 func (xc *XMPPConnector) identity() xmppclient.Identity {
-	return xmppclient.Identity{
+	id := xmppclient.Identity{
 		Name:    "Matrix bridge",
 		Version: Version,
 		Features: []string{
@@ -88,6 +96,11 @@ func (xc *XMPPConnector) identity() xmppclient.Identity {
 			xmppproto.NSOOB,
 		},
 	}
+	if xc.Config.OMEMO.Enabled {
+		// Asks the server for PEP notifications of contacts' OMEMO device lists.
+		id.Features = append(id.Features, xmppproto.NodeOMEMODevices+"+notify")
+	}
+	return id
 }
 
 func (c *XMPPClient) meta() *xmppid.UserLoginMetadata {
@@ -138,7 +151,11 @@ func (c *XMPPClient) IsLoggedIn() bool {
 }
 
 func (c *XMPPClient) LogoutRemote(ctx context.Context) {
-	// XMPP has no session to revoke: dropping the connection and the stored password is all there is.
+	// XMPP has no session to revoke: dropping the connection and the stored
+	// password is all there is, besides the bridge's OMEMO device.
+	if c.omemo != nil {
+		c.omemoLogout(ctx)
+	}
 	c.Disconnect()
 	c.meta().Password = ""
 }
@@ -254,6 +271,9 @@ func (c *XMPPClient) afterConnect(ctx context.Context, conn *xmppclient.Client) 
 		c.rosterLock.Unlock()
 		log.Debug().Int("contacts", len(items)).Msg("Fetched roster")
 	}
+	if c.omemo != nil {
+		c.omemoLoad(ctx)
+	}
 	cfg := c.Main.Config.Presence
 	err = conn.Send(ctx, &xmppproto.Presence{
 		Show:     cfg.Show,
@@ -268,6 +288,9 @@ func (c *XMPPClient) afterConnect(ctx context.Context, conn *xmppclient.Client) 
 	}
 	c.UserLogin.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected})
 	go c.syncRosterGhosts(ctx)
+	if c.omemo != nil {
+		go c.omemoPublish(ctx, conn)
+	}
 }
 
 func (c *XMPPClient) pingLoop(ctx context.Context, conn *xmppclient.Client) {

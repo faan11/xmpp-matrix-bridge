@@ -27,3 +27,13 @@ insecure_skip_verify: false
 # addresses. Attachment URLs come from remote users, so keep this off unless the XMPP
 # server's upload service is on a private network.
 media_allow_private_ips: false
+
+# OMEMO end-to-end encryption (XEP-0384, the eu.siacs.conversations.axolotl version that
+# Conversations, Dino, Gajim and Monal use). The bridge adds itself as one more OMEMO device
+# of your XMPP account: it decrypts the messages encrypted for it, and encrypts messages to
+# contacts that use OMEMO. Devices are trusted blindly, as clients do before verification.
+# Your other clients may list the bridge as a new device to trust.
+# Messages are decrypted on the bridge: enable end-to-bridge encryption (encryption.allow)
+# to keep them encrypted on the Matrix side too.
+omemo:
+    enabled: true

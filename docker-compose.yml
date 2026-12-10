@@ -27,7 +27,10 @@ services:
       UID: ${BRIDGE_UID:-1337}
       GID: ${BRIDGE_GID:-1337}
       # Overrides database.uri in config.yaml (env_config_prefix: XMPPBRIDGE_).
-      XMPPBRIDGE_DATABASE__URI: postgres://xmppbridge:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres/xmppbridge?sslmode=disable
+      # The URI has no password: the Postgres driver takes it from PGPASSWORD, so it
+      # may contain any character (in a URI, / # ? % @ and spaces would break it).
+      XMPPBRIDGE_DATABASE__URI: postgres://xmppbridge@postgres/xmppbridge?sslmode=disable
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       # Synapse's address as seen from this container. When set, it overrides
       # homeserver.address in data/config.yaml; when empty, the config value is used.
       SYNAPSE_ADDRESS: ${SYNAPSE_ADDRESS:-}

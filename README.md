@@ -56,8 +56,12 @@ machine that runs it. To build from source instead, use `docker compose build`.
 Container parameters (environment variables):
 
 * `SYNAPSE_ADDRESS`: overrides `homeserver.address`; when empty, the config value is used.
-* `XMPPBRIDGE_DATABASE__URI`: set by the Compose file from `POSTGRES_PASSWORD`, so the
-  password only lives in `.env`; the `database.uri` in the config is ignored.
+* `XMPPBRIDGE_DATABASE__URI`: set by the Compose file; it overrides `database.uri`
+  in the config. It has no password in it: write it as
+  `postgres://user@host/dbname?sslmode=disable`.
+* `PGPASSWORD`: the Postgres password, set by the Compose file from
+  `POSTGRES_PASSWORD`, so it only lives in `.env`. It may contain any character,
+  which a password inside the URI could not (`/ # ? % @` and spaces break it).
 * Any other option can be set as `XMPPBRIDGE_<SECTION>__<KEY>`, e.g.
   `XMPPBRIDGE_HOMESERVER__DOMAIN` (`env_config_prefix` in the config enables this).
 * `UID`/`GID` (`BRIDGE_UID`/`BRIDGE_GID` in `.env`): owner of the files in `data/`.
@@ -75,6 +79,30 @@ reconnect.
 
 To start a chat, send `start-chat bob@example.net` to the bot, or wait for a
 message: rooms are created when messages arrive.
+
+### OMEMO
+
+With `network.omemo.enabled` (the default) the bridge supports OMEMO
+encryption (XEP-0384 in the `eu.siacs.conversations.axolotl` version used by
+Conversations, Dino, Gajim and Monal):
+
+* After login it adds itself as one more OMEMO device of your XMPP account and
+  publishes its keys. The log shows its device ID and fingerprint
+  (`OMEMO is ready`).
+* Messages and files (`aesgcm://` links, XEP-0454) that contacts, or your other
+  clients, encrypt for the bridge's device are decrypted and bridged. A message
+  that wasn't encrypted for the bridge shows up as a notice. That happens with
+  messages sent before the bridge's device was known to the sender, or when the
+  sender's client doesn't trust it.
+* Messages to contacts that publish OMEMO devices are encrypted for their
+  devices and for your other devices, and files are uploaded encrypted. If
+  encryption fails, the message isn't sent unencrypted: Matrix shows the error.
+* The bridge trusts all devices blindly. Clients that require manual
+  verification (or that disabled blind trust) won't encrypt for the bridge
+  until you trust its device there, using the fingerprint in the log.
+* Messages are decrypted on the bridge. To keep them encrypted on the Matrix
+  side too, enable end-to-bridge encryption (`encryption.allow` in the config).
+* Logging out removes the bridge from the account's OMEMO devices.
 
 ## Build without Docker
 
@@ -110,5 +138,8 @@ and runs `--version` on each platform. The `Dockerfile` cross-compiles with
   XMPP → Matrix (`handlexmpp.go`) and Matrix → XMPP (`handlematrix.go`)
 * `pkg/xmppclient` – XMPP client session on top of mellium: dialing,
   authentication, stanza decoding, IQ requests, HTTP upload
+* `pkg/omemo` – OMEMO devices, sessions and encryption, on top of
+  [go.mau.fi/libsignal](https://pkg.go.dev/go.mau.fi/libsignal); keys
+  and sessions are stored in the bridge's database (`xmpp_omemo_*` tables)
 * `pkg/xmppproto` – XML structures for the stanzas and XEPs used
 * `pkg/xmppid` – mapping between JIDs/stanza IDs and bridgev2 IDs

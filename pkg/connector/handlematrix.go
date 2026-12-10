@@ -64,6 +64,10 @@ func (c *XMPPClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matr
 	out.Markable = &xmppproto.Empty{}
 	out.ReceiptRequest = &xmppproto.Empty{}
 	out.ChatActive = &xmppproto.Empty{}
+	encrypt, err := c.shouldEncrypt(ctx, conn, jid.MustParse(out.To))
+	if err != nil {
+		return nil, sendError(err)
+	}
 
 	content := msg.Content
 	var caption string
@@ -73,12 +77,14 @@ func (c *XMPPClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matr
 	case event.MsgEmote:
 		out.Bodies = []xmppproto.Body{{Text: "/me " + content.Body}}
 	case event.MsgImage, event.MsgVideo, event.MsgAudio, event.MsgFile:
-		fileURL, err := c.uploadMatrixMedia(ctx, conn, content)
+		fileURL, err := c.uploadMatrixMedia(ctx, conn, content, encrypt)
 		if err != nil {
-			return nil, bridgev2.WrapErrorInStatus(err).WithErrorAsMessage().WithIsCertain(true).WithSendNotice(true)
+			return nil, sendError(err)
 		}
 		out.Bodies = []xmppproto.Body{{Text: fileURL}}
-		out.OOB = []xmppproto.OOB{{URL: fileURL}}
+		if !encrypt {
+			out.OOB = []xmppproto.OOB{{URL: fileURL}}
+		}
 		if content.FileName != "" && content.Body != content.FileName {
 			caption = content.Body
 		}
@@ -90,6 +96,11 @@ func (c *XMPPClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matr
 	if msg.ReplyTo != nil {
 		out.Reply = &xmppproto.Reply{ID: xmppMessageID(msg.ReplyTo), To: c.replyTarget(msg.ReplyTo)}
 	}
+	if encrypt {
+		if err = c.encryptMessage(ctx, conn, out); err != nil {
+			return nil, sendError(err)
+		}
+	}
 
 	if err = conn.Send(ctx, out); err != nil {
 		return nil, fmt.Errorf("failed to send message: %w", err)
@@ -98,6 +109,11 @@ func (c *XMPPClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matr
 		// XMPP attachments have no caption: send it as a separate message.
 		captionMsg, _ := c.newMessage(msg.Portal)
 		captionMsg.Bodies = []xmppproto.Body{{Text: caption}}
+		if encrypt {
+			if err = c.encryptMessage(ctx, conn, captionMsg); err != nil {
+				return nil, sendError(fmt.Errorf("failed to encrypt caption: %w", err))
+			}
+		}
 		if err = conn.Send(ctx, captionMsg); err != nil {
 			return nil, fmt.Errorf("failed to send caption: %w", err)
 		}
@@ -110,6 +126,11 @@ func (c *XMPPClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matr
 			Metadata:  &xmppid.MessageMetadata{},
 		},
 	}, nil
+}
+
+// sendError makes an error that Matrix shows as the reason the message failed.
+func sendError(err error) error {
+	return bridgev2.WrapErrorInStatus(err).WithErrorAsMessage().WithIsCertain(true).WithSendNotice(true)
 }
 
 // replyTarget returns the bare JID of the author of the replied-to message.
@@ -137,6 +158,15 @@ func (c *XMPPClient) HandleMatrixEdit(ctx context.Context, msg *bridgev2.MatrixE
 	}
 	out.Bodies = []xmppproto.Body{{Text: body}}
 	out.Replace = &xmppproto.MsgRef{ID: xmppMessageID(msg.EditTarget)}
+	encrypt, err := c.shouldEncrypt(ctx, conn, jid.MustParse(out.To))
+	if err != nil {
+		return sendError(err)
+	}
+	if encrypt {
+		if err = c.encryptMessage(ctx, conn, out); err != nil {
+			return sendError(err)
+		}
+	}
 	return conn.Send(ctx, out)
 }
 

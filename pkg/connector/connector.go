@@ -5,12 +5,14 @@ package connector
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"go.mau.fi/util/l10n"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 
+	"xmppmatrixbridge/pkg/omemo"
 	"xmppmatrixbridge/pkg/xmppid"
 )
 
@@ -46,7 +48,11 @@ func (xc *XMPPConnector) Init(bridge *bridgev2.Bridge) {
 	xc.httpClient = newMediaHTTPClient(xc.Config.MediaAllowPrivateIPs)
 }
 
+// Start creates the OMEMO tables, which live in the bridge's database.
 func (xc *XMPPConnector) Start(ctx context.Context) error {
+	if err := omemo.Upgrade(ctx, xc.Bridge.DB.Database); err != nil {
+		return fmt.Errorf("failed to upgrade OMEMO tables: %w", err)
+	}
 	return nil
 }
 

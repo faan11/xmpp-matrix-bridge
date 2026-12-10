@@ -91,6 +91,14 @@ type Message struct {
 	NoStore   *Empty     `xml:"urn:xmpp:hints no-store"`
 	MUCUser   *MUCUserX  `xml:"http://jabber.org/protocol/muc#user x"`
 	Nick      *string    `xml:"http://jabber.org/protocol/nick nick"`
+
+	OMEMO      *OMEMOEncrypted `xml:"eu.siacs.conversations.axolotl encrypted"`
+	Encryption *EME            `xml:"urn:xmpp:eme:0 encryption"`
+	Event      *PubSubEvent    `xml:"http://jabber.org/protocol/pubsub#event event"`
+
+	// Undecryptable is set by the bridge, not read from XML: the message is
+	// OMEMO-encrypted and the body only explains why it couldn't be decrypted.
+	Undecryptable bool `xml:"-"`
 }
 
 // Body is a <body/> element. Messages may carry one per language.

@@ -20,6 +20,10 @@ type PresenceConfig struct {
 	Priority int    `yaml:"priority"`
 }
 
+type OMEMOConfig struct {
+	Enabled bool `yaml:"enabled"`
+}
+
 type Config struct {
 	DisplaynameTemplate  string         `yaml:"displayname_template"`
 	Resource             string         `yaml:"resource"`
@@ -27,6 +31,7 @@ type Config struct {
 	PingInterval         time.Duration  `yaml:"ping_interval"`
 	InsecureSkipVerify   bool           `yaml:"insecure_skip_verify"`
 	MediaAllowPrivateIPs bool           `yaml:"media_allow_private_ips"`
+	OMEMO                OMEMOConfig    `yaml:"omemo"`
 
 	displaynameTemplate *template.Template `yaml:"-"`
 }
@@ -85,6 +90,7 @@ func upgradeConfig(helper up.Helper) {
 	helper.Copy(up.Str|up.Int, "ping_interval")
 	helper.Copy(up.Bool, "insecure_skip_verify")
 	helper.Copy(up.Bool, "media_allow_private_ips")
+	helper.Copy(up.Bool, "omemo", "enabled")
 }
 
 func (xc *XMPPConnector) GetConfig() (string, any, up.Upgrader) {
@@ -96,6 +102,7 @@ func (xc *XMPPConnector) GetConfig() (string, any, up.Upgrader) {
 			{"ping_interval"},
 			{"insecure_skip_verify"},
 			{"media_allow_private_ips"},
+			{"omemo"},
 		},
 		Base: ExampleConfig,
 	}

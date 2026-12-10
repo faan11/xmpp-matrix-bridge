@@ -20,9 +20,11 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"go.mau.fi/util/random"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/event"
 
+	"xmppmatrixbridge/pkg/omemo"
 	"xmppmatrixbridge/pkg/xmppclient"
 	"xmppmatrixbridge/pkg/xmppproto"
 )
@@ -88,7 +90,7 @@ func (c *XMPPClient) convertOOB(ctx context.Context, portal *bridgev2.Portal, in
 	log := zerolog.Ctx(ctx).With().Str("oob_url", oob.URL).Logger()
 	u, err := url.Parse(oob.URL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
-		// aesgcm:// links are OMEMO-encrypted files, which can't be decrypted here.
+		// aesgcm:// links are handled by convertAESGCM.
 		return nil
 	}
 	data, mimeType, err := downloadLimited(ctx, c.Main.httpClient, oob.URL, c.Main.getMaxFileSize())
@@ -96,13 +98,58 @@ func (c *XMPPClient) convertOOB(ctx context.Context, portal *bridgev2.Portal, in
 		log.Warn().Err(err).Msg("Failed to download attachment")
 		return nil
 	}
-	fileName := path.Base(u.Path)
-	if fileName == "" || fileName == "/" || fileName == "." {
-		fileName = "file"
+	content, err := c.uploadToMatrix(ctx, portal, intent, data, fileNameFromURL(u), mimeType)
+	if err != nil {
+		log.Err(err).Msg("Failed to upload attachment to Matrix")
+		return nil
 	}
+	return content
+}
+
+// convertAESGCM turns a message whose body is an aesgcm:// link (an
+// attachment in an OMEMO chat, XEP-0454) into a Matrix media message.
+func (c *XMPPClient) convertAESGCM(ctx context.Context, portal *bridgev2.Portal, intent bridgev2.MatrixAPI, msg *xmppproto.Message) *event.MessageEventContent {
+	httpsURL, fragment, ok := omemo.ParseAESGCMURL(msg.Text())
+	if !ok {
+		return nil
+	}
+	log := zerolog.Ctx(ctx)
+	u, err := url.Parse(httpsURL)
+	if err != nil {
+		return nil
+	}
+	encrypted, _, err := downloadLimited(ctx, c.Main.httpClient, httpsURL, c.Main.getMaxFileSize()+16)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to download encrypted attachment")
+		return nil
+	}
+	data, err := omemo.DecryptFile(encrypted, fragment)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to decrypt attachment")
+		return nil
+	}
+	content, err := c.uploadToMatrix(ctx, portal, intent, data, fileNameFromURL(u), "")
+	if err != nil {
+		log.Err(err).Msg("Failed to upload attachment to Matrix")
+		return nil
+	}
+	return content
+}
+
+func fileNameFromURL(u *url.URL) string {
+	fileName := path.Base(u.Path)
 	if unescaped, err := url.PathUnescape(fileName); err == nil {
 		fileName = unescaped
 	}
+	if fileName == "" || fileName == "/" || fileName == "." {
+		fileName = "file"
+	}
+	return fileName
+}
+
+// uploadToMatrix uploads a file for a media message. An empty or generic
+// mimeType is guessed from the file name or content.
+func (c *XMPPClient) uploadToMatrix(ctx context.Context, portal *bridgev2.Portal, intent bridgev2.MatrixAPI, data []byte, fileName, mimeType string) (*event.MessageEventContent, error) {
 	if mimeType == "" || mimeType == "application/octet-stream" {
 		if byExt := mime.TypeByExtension(path.Ext(fileName)); byExt != "" {
 			mimeType = byExt
@@ -124,12 +171,12 @@ func (c *XMPPClient) convertOOB(ctx context.Context, portal *bridgev2.Portal, in
 			content.Info.Height = cfg.Height
 		}
 	}
+	var err error
 	content.URL, content.File, err = intent.UploadMedia(ctx, portal.MXID, data, fileName, mimeType)
 	if err != nil {
-		log.Err(err).Msg("Failed to upload attachment to Matrix")
-		return nil
+		return nil, err
 	}
-	return content
+	return content, nil
 }
 
 func msgTypeForMime(mimeType string) event.MessageType {
@@ -173,8 +220,9 @@ func downloadLimited(ctx context.Context, httpClient *http.Client, fileURL strin
 }
 
 // uploadMatrixMedia copies a Matrix attachment to the user's XMPP upload
-// service and returns the URL to send.
-func (c *XMPPClient) uploadMatrixMedia(ctx context.Context, conn *xmppclient.Client, content *event.MessageEventContent) (string, error) {
+// service and returns the URL to send. For OMEMO chats the file is uploaded
+// encrypted under a random name, and the URL is an aesgcm:// link.
+func (c *XMPPClient) uploadMatrixMedia(ctx context.Context, conn *xmppclient.Client, content *event.MessageEventContent, encrypt bool) (string, error) {
 	uri := content.URL
 	if content.File != nil {
 		uri = content.File.URL
@@ -198,7 +246,20 @@ func (c *XMPPClient) uploadMatrixMedia(ctx context.Context, conn *xmppclient.Cli
 	if mimeType == "" {
 		mimeType = http.DetectContentType(data)
 	}
-	return conn.Upload(ctx, service, c.Main.httpClient, fileName, mimeType, data)
+	if !encrypt {
+		return conn.Upload(ctx, service, c.Main.httpClient, fileName, mimeType, data)
+	}
+	encrypted, fragment, err := omemo.EncryptFile(data)
+	if err != nil {
+		return "", err
+	}
+	// Clients pick the file type from the extension in the link.
+	name := random.String(24) + strings.ToLower(path.Ext(fileName))
+	fileURL, err := conn.Upload(ctx, service, c.Main.httpClient, name, "application/octet-stream", encrypted)
+	if err != nil {
+		return "", err
+	}
+	return omemo.MakeAESGCMURL(fileURL, fragment)
 }
 
 func (c *XMPPClient) getUploadService(ctx context.Context, conn *xmppclient.Client) (*xmppclient.UploadService, error) {

@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/rs/zerolog v1.35.1
+	go.mau.fi/libsignal v0.2.3
 	go.mau.fi/util v0.11.2-0.20261208185107-21e4fb43c84a
 	gopkg.in/yaml.v3 v3.0.1
 	maunium.net/go/mautrix v0.33.1-0.20261208162210-dff47b19ac42
@@ -37,6 +38,7 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/tools v0.53.1-0.20261126161324-9b1bd87ef490 // indirect
+	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	maunium.net/go/mauflag v1.0.0 // indirect
 	mellium.im/reader v0.1.0 // indirect
