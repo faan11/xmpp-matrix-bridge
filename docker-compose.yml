@@ -1,7 +1,7 @@
 # Matrix <-> XMPP bridge with its Postgres database.
 # Setup: see "Docker Compose" in README.md. In short:
 #   cp .env.example .env                          # set POSTGRES_PASSWORD
-#   docker compose build
+#   docker compose pull                           # or: docker compose build
 #   docker compose run --rm xmpp-matrix-bridge    # copies the example config to data/config.yaml
 #   edit data/config.yaml
 #   docker compose run --rm xmpp-matrix-bridge    # generates data/registration.yaml
@@ -9,8 +9,10 @@
 
 services:
   xmpp-matrix-bridge:
+    # Published by GitHub Actions for amd64, arm64 and arm/v7 (Raspberry Pi).
+    # `docker compose pull` fetches it; `docker compose build` builds it from source instead.
+    image: ghcr.io/faan11/xmpp-matrix-bridge:latest
     build: .
-    image: xmpp-matrix-bridge:latest
     restart: unless-stopped
     depends_on:
       postgres:

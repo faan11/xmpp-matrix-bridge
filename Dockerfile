@@ -1,7 +1,17 @@
-FROM golang:1-alpine3.24 AS builder
+# Multi-platform build (amd64, arm64, arm/v7). The builder always runs on the
+# build machine's platform and cross-compiles with tonistiigi/xx: Go cross-compiles
+# natively, and xx-clang builds the cgo part (SQLite) for $TARGETPLATFORM.
+# Only the final stage's `apk add` runs emulated.
+FROM --platform=$BUILDPLATFORM tonistiigi/xx:1.10.0 AS xx
 
-# The bridge framework links SQLite through cgo.
-RUN apk add --no-cache build-base ca-certificates
+FROM --platform=$BUILDPLATFORM golang:1-alpine3.24 AS builder
+
+COPY --from=xx / /
+RUN apk add --no-cache clang lld ca-certificates
+
+ARG TARGETPLATFORM
+# C library and headers of the target platform, for cgo.
+RUN xx-apk add --no-cache musl-dev gcc
 
 WORKDIR /build
 ENV CGO_ENABLED=1 \
@@ -17,9 +27,10 @@ ARG VERSION_TAG=unknown
 ARG VERSION_COMMIT=unknown
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -o /usr/bin/xmpp-matrix-bridge \
+    xx-go build -o /usr/bin/xmpp-matrix-bridge \
         -ldflags "-X main.Tag=${VERSION_TAG} -X main.Commit=${VERSION_COMMIT} -X main.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        ./cmd/xmpp-matrix-bridge
+        ./cmd/xmpp-matrix-bridge && \
+    xx-verify /usr/bin/xmpp-matrix-bridge
 
 FROM alpine:3.24
 
