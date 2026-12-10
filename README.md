@@ -14,14 +14,24 @@ See [ROADMAP.md](ROADMAP.md) for what works. Status: early, only 1:1 chats.
 
 ## Docker Compose
 
-`docker-compose.yml` runs the bridge with a Postgres database. The image is
-built from the `Dockerfile` (the build stage has the C compiler cgo needs).
-The container works like mautrix-whatsapp's: it stops after creating the
-config, then after creating the registration, so each can be handled.
+`docker-compose.yml` runs the bridge with a Postgres database. The container
+works like mautrix-whatsapp's: it stops after creating the config, then after
+creating the registration, so each can be handled.
+
+The image is published on GitHub Container Registry for amd64, arm64 and
+arm/v7, so it also runs on a Raspberry Pi (arm64 for a 64-bit OS on Pi 3/4/5,
+arm/v7 for a 32-bit OS); Docker picks the right one:
+
+    ghcr.io/faan11/xmpp-matrix-bridge:latest   # latest commit on master
+    ghcr.io/faan11/xmpp-matrix-bridge:1.2.3    # git tag v1.2.3
+    ghcr.io/faan11/xmpp-matrix-bridge:sha-<commit>
+
+Only `docker-compose.yml`, `.env.example` and a `data/` folder are needed on the
+machine that runs it. To build from source instead, use `docker compose build`.
 
 1. `cp .env.example .env` and set `POSTGRES_PASSWORD`. Optionally set
    `BRIDGE_UID`/`BRIDGE_GID` to your own user, so you can edit `data/` without sudo.
-2. `docker compose build`, then `docker compose run --rm xmpp-matrix-bridge`: the
+2. `docker compose pull`, then `docker compose run --rm xmpp-matrix-bridge`: the
    first start copies [`config.example.yaml`](config.example.yaml) to
    `data/config.yaml` and stops. (Use `run --rm` for this step and step 4: with
    `up`, the restart policy would start the container again right away.)
@@ -76,7 +86,10 @@ writes a default `config.yaml`, `./xmpp-matrix-bridge -g` writes
 `registration.yaml`, then run `./xmpp-matrix-bridge`.
 
 GitHub Actions (`.github/workflows/build.yml`) checks formatting, vets, tests
-and builds the binary on every push, and builds the Docker image.
+and builds the binary on every push and pull request, then builds the Docker
+image for amd64, arm64 and arm/v7. On pushes it publishes the image to GHCR
+and runs `--version` on each platform. The `Dockerfile` cross-compiles with
+[xx](https://github.com/tonistiigi/xx), so ARM builds don't run the compiler under emulation.
 
 ## Layout
 
