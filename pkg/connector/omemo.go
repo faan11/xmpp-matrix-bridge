@@ -148,7 +148,11 @@ func (c *XMPPClient) omemoPublish(ctx context.Context, conn *xmppclient.Client) 
 		log.Err(err).Msg("Failed to publish OMEMO bundle")
 		return
 	}
-	log.Info().Uint32("device_id", id).Str("fingerprint", o.mgr.Fingerprint()).Msg("OMEMO is ready")
+	log.Info().
+		Uint32("device_id", id).
+		Str("fingerprint", o.mgr.Fingerprint()).
+		Interface("account_devices", o.cachedDevices(own).ids).
+		Msg("OMEMO is ready")
 }
 
 func (c *XMPPClient) publishBundle(ctx context.Context, conn *xmppclient.Client) error {
@@ -266,7 +270,17 @@ func (c *XMPPClient) decryptIncoming(ctx context.Context, msg *xmppproto.Message
 			log.Debug().Err(err).Msg("Ignoring OMEMO message without body that can't be decrypted")
 			return false
 		}
-		log.Warn().Err(err).Str("sender_device", msg.OMEMO.Header.SID).Msg("Failed to decrypt OMEMO message")
+		rids := make([]string, 0, len(msg.OMEMO.Header.Keys))
+		for _, k := range msg.OMEMO.Header.Keys {
+			rids = append(rids, k.RID)
+		}
+		log.Warn().Err(err).
+			Str("sender", sender).
+			Str("sender_device", msg.OMEMO.Header.SID).
+			Bool("from_me", fromMe).
+			Uint32("bridge_device", c.omemo.mgr.DeviceID()).
+			Strs("encrypted_for_devices", rids).
+			Msg("Failed to decrypt OMEMO message")
 		text := "🔒 This message is encrypted with OMEMO, and the bridge couldn't decrypt it."
 		if errors.Is(err, omemo.ErrNotForThisDevice) {
 			text = "🔒 This message is encrypted with OMEMO, but not for the bridge: the sender's client " +
