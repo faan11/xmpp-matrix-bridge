@@ -78,7 +78,32 @@ XMPP address and password. The bridge stores the password in its database to
 reconnect.
 
 To start a chat, send `start-chat bob@example.net` to the bot, or wait for a
-message: rooms are created when messages arrive.
+message: rooms are created when messages arrive. Starting a chat with someone
+who isn't in your contacts also sends them a contact request.
+
+When someone adds you to their XMPP contacts, the bot tells you in its chat.
+Answer with `accept bob@example.net` (which also adds them back) or
+`deny bob@example.net`; `contact-requests` lists the pending ones.
+
+Formatting is converted both ways: Matrix bold, italic, strikethrough, code,
+code blocks and quotes become XMPP message styling (XEP-0393: `*bold*`,
+`_italic_`, `~strike~`, `` `code` ``, ```` ``` ```` blocks, `>` quotes), which
+Conversations, Dino, Gajim and Monal render, and the other way around.
+
+### Message archive
+
+If the XMPP server keeps a message archive (XEP-0313, most servers do):
+
+* After every (re)connection the bridge fetches what was archived since the
+  last message it bridged: messages received while it was offline (even if
+  another client of yours got them) and messages you sent from other clients.
+  Nothing is lost when the container restarts or the connection drops. The
+  first login only records the current position.
+* With `backfill.enabled` (on in `config.example.yaml`; set it in older
+  configs), new rooms start with recent history, up to
+  `backfill.max_initial_messages`. OMEMO-encrypted messages from history are
+  left out: the bridge can only decrypt messages encrypted for it after it
+  joined.
 
 ### OMEMO
 

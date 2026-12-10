@@ -96,9 +96,10 @@ func (srv *testServer) handle(t xmlstream.TokenReadEncoder, start *xml.StartElem
 		return nil
 	}
 	var iq struct {
-		ID      string `xml:"id,attr"`
-		From    string `xml:"from,attr"`
-		Type    string `xml:"type,attr"`
+		ID      string              `xml:"id,attr"`
+		From    string              `xml:"from,attr"`
+		Type    string              `xml:"type,attr"`
+		MAM     *xmppproto.MAMQuery `xml:"urn:xmpp:mam:2 query"`
 		Payload struct {
 			XMLName xml.Name
 		} `xml:",any"`
@@ -107,6 +108,9 @@ func (srv *testServer) handle(t xmlstream.TokenReadEncoder, start *xml.StartElem
 		return err
 	}
 	resp := &xmppproto.IQ{ID: iq.ID, To: iq.From, Type: "result"}
+	if iq.MAM != nil {
+		return srv.answerArchive(t, iq.From, iq.MAM, resp)
+	}
 	switch iq.Payload.XMLName {
 	case xml.Name{Space: xmppproto.NSPing, Local: "ping"}, xml.Name{Space: xmppproto.NSCarbons, Local: "enable"}:
 	case xml.Name{Space: xmppproto.NSRoster, Local: "query"}:
@@ -114,6 +118,50 @@ func (srv *testServer) handle(t xmlstream.TokenReadEncoder, start *xml.StartElem
 	default:
 		return nil
 	}
+	return t.Encode(resp)
+}
+
+// answerArchive returns a fixed archive of three messages, in pages of
+// iq.Set.Max, and slips in a forged result from another account first.
+func (srv *testServer) answerArchive(t xmlstream.TokenReadEncoder, to string, q *xmppproto.MAMQuery, resp *xmppproto.IQ) error {
+	archive := []string{"a1", "a2", "a3"}
+	start := 0
+	if q.Set != nil && q.Set.After != "" {
+		for i, id := range archive {
+			if id == q.Set.After {
+				start = i + 1
+			}
+		}
+	}
+	end := len(archive)
+	if q.Set != nil && q.Set.Max > 0 {
+		end = min(end, start+q.Set.Max)
+	}
+	forged := &xmppproto.Message{From: "mallory@example.net", To: to, MAMResult: &xmppproto.MAMResult{
+		QueryID: q.QueryID, ID: "forged",
+		Forwarded: xmppproto.Forwarded{Message: &xmppproto.Message{From: "bob@example.net", Bodies: []xmppproto.Body{{Text: "forged"}}}},
+	}}
+	if err := t.Encode(forged); err != nil {
+		return err
+	}
+	for _, id := range archive[start:end] {
+		err := t.Encode(&xmppproto.Message{From: "alice@example.org", To: to, MAMResult: &xmppproto.MAMResult{
+			QueryID: q.QueryID, ID: id,
+			Forwarded: xmppproto.Forwarded{
+				Delay:   &xmppproto.Delay{Stamp: "2026-12-11T10:00:00Z"},
+				Message: &xmppproto.Message{ID: "msg-" + id, From: "bob@example.net/pc", Type: "chat", Bodies: []xmppproto.Body{{Text: "text " + id}}},
+			},
+		}})
+		if err != nil {
+			return err
+		}
+	}
+	fin := &xmppproto.MAMFin{Complete: end == len(archive), Set: &xmppproto.RSMSet{}}
+	if start < end {
+		fin.Set.First = &xmppproto.RSMFirst{ID: archive[start]}
+		fin.Set.Last = archive[end-1]
+	}
+	resp.Payload = fin
 	return t.Encode(resp)
 }
 
@@ -199,6 +247,52 @@ func TestClientSession(t *testing.T) {
 	case <-served:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Serve didn't return after Close")
+	}
+}
+
+func TestQueryArchive(t *testing.T) {
+	srv := startTestServer(t)
+	c, err := dialTest(t, srv, "secret")
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	<-srv.sessions
+	live := make(chan *xmppproto.Message, 10)
+	go func() { _ = c.Serve(Handlers{Message: func(m *xmppproto.Message) { live <- m }}) }()
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	var got []string
+	after := ""
+	for pages := 0; ; pages++ {
+		page, err := c.QueryArchive(ctx, ArchiveQuery{After: after, Max: 2})
+		if err != nil {
+			t.Fatalf("QueryArchive: %v", err)
+		}
+		for _, m := range page.Messages {
+			if m.Message.Delay == nil || m.Message.Delay.Stamp == "" {
+				t.Errorf("%s has no delay", m.ID)
+			}
+			got = append(got, m.ID+"="+m.Message.Text())
+		}
+		after = page.Last
+		if page.Complete {
+			break
+		}
+		if pages > 3 {
+			t.Fatal("paging doesn't end")
+		}
+	}
+	want := []string{"a1=text a1", "a2=text a2", "a3=text a3"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Errorf("archive = %v, want %v", got, want)
+	}
+	// Archive results, forged or not, never reach the live handlers.
+	select {
+	case m := <-live:
+		t.Errorf("archive result delivered as live message: %+v", m)
+	case <-time.After(200 * time.Millisecond):
 	}
 }
 

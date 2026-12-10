@@ -46,6 +46,7 @@ func (xc *XMPPConnector) GetName() bridgev2.BridgeName {
 func (xc *XMPPConnector) Init(bridge *bridgev2.Bridge) {
 	xc.Bridge = bridge
 	xc.httpClient = newMediaHTTPClient(xc.Config.MediaAllowPrivateIPs)
+	xc.registerCommands()
 }
 
 // Start creates the OMEMO tables, which live in the bridge's database.

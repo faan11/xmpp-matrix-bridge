@@ -14,6 +14,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"mellium.im/xmpp/jid"
 
+	"xmppmatrixbridge/pkg/styling"
 	"xmppmatrixbridge/pkg/xmppid"
 	"xmppmatrixbridge/pkg/xmppproto"
 )
@@ -90,6 +91,13 @@ func (c *XMPPClient) handleChatMessage(ctx context.Context, msg *xmppproto.Messa
 		log.Debug().Msg("Ignoring message without valid sender")
 		return
 	}
+	if msg.FromArchive {
+		if c.skipArchived(msg, from) {
+			return
+		}
+	} else if archiveID := msg.StanzaIDBy(c.JID.String()); archiveID != "" {
+		c.archive.note(archiveID, messageTime(msg))
+	}
 	fromMe := sentCarbon || c.isSelf(from)
 	contact := from.Bare()
 	if fromMe {
@@ -113,11 +121,17 @@ func (c *XMPPClient) handleChatMessage(ctx context.Context, msg *xmppproto.Messa
 		},
 	}
 
+	if msg.FromArchive && msg.Replace == nil && (msg.HasBody() || msg.OMEMO != nil) && c.alreadyBridged(ctx, c.messageID(msg, contact)) {
+		// Bridged live before the last position was saved: don't decrypt OMEMO messages twice.
+		return
+	}
 	if msg.OMEMO != nil && c.omemo != nil && !c.decryptIncoming(ctx, msg, from, fromMe) {
 		return
 	}
 
-	c.handleChatState(msg, meta, fromMe)
+	if !msg.FromArchive {
+		c.handleChatState(msg, meta, fromMe)
+	}
 	c.handleMarkers(msg, meta, contact)
 
 	switch {
@@ -129,7 +143,7 @@ func (c *XMPPClient) handleChatMessage(ctx context.Context, msg *xmppproto.Messa
 		c.handleCorrection(ctx, msg, meta, contact)
 	case msg.HasBody():
 		c.handleBody(msg, meta, contact)
-		if !fromMe && msg.ReceiptRequest != nil && msg.ID != "" {
+		if !fromMe && !msg.FromArchive && msg.ReceiptRequest != nil && msg.ID != "" {
 			c.sendDeliveryReceipt(ctx, from, msg.ID)
 		}
 	}
@@ -266,20 +280,12 @@ func (c *XMPPClient) handleCorrection(ctx context.Context, msg *xmppproto.Messag
 }
 
 func (c *XMPPClient) handleBody(msg *xmppproto.Message, meta simplevent.EventMeta, chat jid.JID) {
-	msgID := msg.ClientID()
-	if msgID == "" {
-		msgID = msg.StanzaIDBy(c.JID.String())
-	}
-	if msgID == "" {
-		// Without any ID the message can't be deduplicated or referenced later.
-		msgID = "bridge-" + random.String(16)
-	}
 	meta.Type = bridgev2.RemoteEventMessage
 	meta.CreatePortal = true
 	c.UserLogin.QueueRemoteEvent(&simplevent.Message[*xmppproto.Message]{
 		EventMeta:          meta,
 		Data:               msg,
-		ID:                 xmppid.MakeMessageID(chat, msgID),
+		ID:                 c.messageID(msg, chat),
 		ConvertMessageFunc: c.convertMessage,
 	})
 }
@@ -318,9 +324,16 @@ func (c *XMPPClient) convertText(msg *xmppproto.Message) *event.MessageEventCont
 	}
 	if msg.Undecryptable {
 		content.MsgType = event.MsgNotice
+		return content
 	} else if strings.HasPrefix(body, "/me ") {
 		content.MsgType = event.MsgEmote
 		content.Body = strings.TrimPrefix(body, "/me ")
+	}
+	if msg.Unstyled == nil {
+		if formatted, styled := styling.ToMatrixHTML(content.Body); styled {
+			content.Format = event.FormatHTML
+			content.FormattedBody = formatted
+		}
 	}
 	return content
 }

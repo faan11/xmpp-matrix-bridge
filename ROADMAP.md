@@ -1,9 +1,11 @@
 # Features & roadmap
 
 * Matrix → XMPP
-  * [x] Plain text (formatting is sent as the plain-text body)
+  * [x] Plain text
+  * [x] Formatting as message styling (XEP-0393): bold, italic, strikethrough, code, code blocks, quotes
   * [x] Emotes (`/me`)
   * [x] Media and files (XEP-0363 HTTP upload + XEP-0066 OOB), captions as a second message
+  * [x] Voice messages, GIFs and stickers (as audio, video and image files)
   * [x] Location (as a `geo:` URI)
   * [x] Replies (XEP-0461, without quoted fallback text)
   * [x] Edits (XEP-0308)
@@ -14,8 +16,9 @@
   * [x] OMEMO encryption (XEP-0384 0.3) for contacts with OMEMO devices, files as `aesgcm://` (XEP-0454)
 * XMPP → Matrix
   * [x] Plain text
-  * [ ] Message styling (XEP-0393) to Matrix formatting
-  * [x] Attachments (XEP-0066 OOB, when the body is the URL)
+  * [x] Message styling (XEP-0393) to Matrix formatting
+  * [x] Attachments (XEP-0066 OOB, when the body is the URL): images, video, audio (voice messages as audio), files
+  * [ ] Media metadata (duration, thumbnails) and voice-message display in Matrix
   * [x] OMEMO-encrypted messages and files (XEP-0384 0.3, XEP-0454)
   * [ ] OMEMO 2 (`urn:xmpp:omemo:2`)
   * [ ] OMEMO trust management from Matrix (fingerprints, verification); devices are trusted blindly
@@ -38,10 +41,11 @@
   * [x] Contact list (roster)
   * [ ] Group chats (XEP-0045 MUC)
   * [ ] Bookmarks (XEP-0402) to join group chats automatically
-  * [ ] Subscription requests
+  * [x] Subscription requests (accept/deny from the bot chat; contacts added when starting a chat)
 * History
-  * [ ] Backfill from the server archive (XEP-0313 MAM)
-  * [ ] Catching up on messages missed while the bridge was offline (MAM)
+  * [x] Backfill of new rooms from the server archive (XEP-0313 MAM)
+  * [x] Catching up on messages missed while the bridge was offline (MAM)
+  * [ ] Backfilling OMEMO-encrypted history
 * Connection
   * [x] SRV lookup, STARTTLS and direct TLS, SCRAM (with channel binding) and PLAIN
   * [x] Reconnection with backoff, keepalive pings

@@ -162,7 +162,14 @@ func (c *XMPPClient) syncRosterGhosts(ctx context.Context) {
 // Subscription requests are not handled yet.
 func (c *XMPPClient) handlePresence(ctx context.Context, pres *xmppproto.Presence) {
 	from, err := jid.Parse(pres.From)
-	if err != nil || c.isSelf(from) || pres.Type != "" || pres.MUCUser != nil {
+	if err != nil || c.isSelf(from) || pres.MUCUser != nil {
+		return
+	}
+	if pres.Type == "subscribe" {
+		c.handleSubscriptionRequest(ctx, from, pres)
+		return
+	}
+	if pres.Type != "" {
 		return
 	}
 	if pres.VCardUpdate == nil || pres.VCardUpdate.Photo == nil {
@@ -210,6 +217,13 @@ func (c *XMPPClient) ResolveIdentifier(ctx context.Context, identifier string, c
 	if createChat {
 		resp.Chat = &bridgev2.CreateChatResponse{
 			PortalKey: xmppid.MakeDMPortalKey(contact, c.UserLogin.ID),
+		}
+		if _, inRoster := c.rosterItem(contact.String()); !inRoster {
+			// Like clients do when starting a chat with someone new: add them
+			// to the contacts and ask to see their presence.
+			if err = c.sendPresenceType(ctx, contact, "subscribe"); err != nil {
+				zerolog.Ctx(ctx).Warn().Err(err).Stringer("contact", contact).Msg("Failed to send contact request")
+			}
 		}
 	}
 	return resp, nil

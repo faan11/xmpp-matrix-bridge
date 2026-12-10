@@ -39,7 +39,8 @@ ENV UID=1337 \
 
 # ca-certificates provides update-ca-certificates, which docker-run.sh runs at
 # startup to trust extra CAs mounted in /usr/local/share/ca-certificates.
-RUN apk add --no-cache su-exec ca-certificates bash yq-go
+# mailcap provides /etc/mime.types, to recognize file types beyond the usual media formats.
+RUN apk add --no-cache su-exec ca-certificates bash yq-go mailcap
 
 COPY --from=builder /usr/bin/xmpp-matrix-bridge /usr/bin/xmpp-matrix-bridge
 COPY ./docker-run.sh /docker-run.sh

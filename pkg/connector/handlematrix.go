@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"mellium.im/xmpp/jid"
 
+	"xmppmatrixbridge/pkg/styling"
 	"xmppmatrixbridge/pkg/xmppclient"
 	"xmppmatrixbridge/pkg/xmppid"
 	"xmppmatrixbridge/pkg/xmppproto"
@@ -73,10 +74,11 @@ func (c *XMPPClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matr
 	var caption string
 	switch content.MsgType {
 	case event.MsgText, event.MsgNotice:
-		out.Bodies = []xmppproto.Body{{Text: content.Body}}
+		out.Bodies = []xmppproto.Body{{Text: styledText(ctx, content)}}
 	case event.MsgEmote:
-		out.Bodies = []xmppproto.Body{{Text: "/me " + content.Body}}
-	case event.MsgImage, event.MsgVideo, event.MsgAudio, event.MsgFile:
+		out.Bodies = []xmppproto.Body{{Text: "/me " + styledText(ctx, content)}}
+	case event.MsgImage, event.MsgVideo, event.MsgAudio, event.MsgFile, event.CapMsgSticker:
+		// Voice messages and GIFs are audio and video files; stickers are images.
 		fileURL, err := c.uploadMatrixMedia(ctx, conn, content, encrypt)
 		if err != nil {
 			return nil, sendError(err)
@@ -85,7 +87,7 @@ func (c *XMPPClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matr
 		if !encrypt {
 			out.OOB = []xmppproto.OOB{{URL: fileURL}}
 		}
-		if content.FileName != "" && content.Body != content.FileName {
+		if content.MsgType != event.CapMsgSticker && content.FileName != "" && content.Body != content.FileName {
 			caption = content.Body
 		}
 	case event.MsgLocation:
@@ -128,6 +130,15 @@ func (c *XMPPClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matr
 	}, nil
 }
 
+// styledText returns the text of a Matrix message, with its formatting turned
+// into XEP-0393 styling. Without formatting the body is used as is.
+func styledText(ctx context.Context, content *event.MessageEventContent) string {
+	if content.Format == event.FormatHTML && content.FormattedBody != "" {
+		return styling.FromMatrixHTML(ctx, content.FormattedBody)
+	}
+	return content.Body
+}
+
 // sendError makes an error that Matrix shows as the reason the message failed.
 func sendError(err error) error {
 	return bridgev2.WrapErrorInStatus(err).WithErrorAsMessage().WithIsCertain(true).WithSendNotice(true)
@@ -152,7 +163,7 @@ func (c *XMPPClient) HandleMatrixEdit(ctx context.Context, msg *bridgev2.MatrixE
 	if err != nil {
 		return err
 	}
-	body := msg.Content.Body
+	body := styledText(ctx, msg.Content)
 	if msg.Content.MsgType == event.MsgEmote {
 		body = "/me " + body
 	}

@@ -444,7 +444,8 @@ direct_media:
 # See https://docs.mau.fi/bridges/general/backfill.html for more details.
 backfill:
     # Whether to do backfilling at all.
-    enabled: false
+    # The XMPP bridge fills new rooms with recent history from the server archive (XEP-0313).
+    enabled: true
     # Maximum number of messages to backfill in empty rooms.
     # If this is zero or negative, backfill will be disabled in new rooms.
     max_initial_messages: 50

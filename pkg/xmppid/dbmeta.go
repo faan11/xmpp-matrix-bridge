@@ -10,6 +10,11 @@ type UserLoginMetadata struct {
 	// Host and DirectTLS override SRV lookup when set at login.
 	Host      string `json:"host,omitempty"`
 	DirectTLS bool   `json:"direct_tls,omitempty"`
+	// ArchiveID and ArchiveTime (unix milliseconds) are the position in the
+	// server's message archive (XEP-0313) up to which messages were bridged,
+	// to catch up on the ones received while the bridge was offline.
+	ArchiveID   string `json:"archive_id,omitempty"`
+	ArchiveTime int64  `json:"archive_time,omitempty"`
 }
 
 type PortalMetadata struct {
@@ -25,6 +30,6 @@ type GhostMetadata struct {
 
 type MessageMetadata struct {
 	// StanzaID is the ID the user's server archive assigned (XEP-0359),
-	// needed later for MAM backfill.
+	// used to page the archive from this message when backfilling.
 	StanzaID string `json:"stanza_id,omitempty"`
 }

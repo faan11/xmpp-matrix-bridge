@@ -35,12 +35,18 @@ type XMPPClient struct {
 	rosterLock sync.RWMutex
 	roster     map[string]xmppproto.RosterItem
 
+	// subRequests holds pending contact requests (bare JID → nickname).
+	subLock     sync.Mutex
+	subRequests map[string]string
+
 	uploadLock        sync.Mutex
 	uploadService     *xmppclient.UploadService
 	uploadServiceConn *xmppclient.Client
 
 	// omemo is nil when OMEMO is disabled in the config.
 	omemo *omemoState
+
+	archive archiveState
 }
 
 var (
@@ -60,14 +66,16 @@ func newClient(xc *XMPPConnector, login *bridgev2.UserLogin) *XMPPClient {
 		login.Log.Err(err).Msg("Login ID is not a valid bare JID")
 	}
 	c := &XMPPClient{
-		Main:      xc,
-		UserLogin: login,
-		JID:       addr,
-		roster:    make(map[string]xmppproto.RosterItem),
+		Main:        xc,
+		UserLogin:   login,
+		JID:         addr,
+		roster:      make(map[string]xmppproto.RosterItem),
+		subRequests: make(map[string]string),
 	}
 	if xc.Config.OMEMO.Enabled {
 		c.omemo = newOMEMOState(omemo.NewSQLStore(xc.Bridge.DB.Database, string(login.ID)))
 	}
+	c.archive.init(c.meta())
 	return c
 }
 
@@ -94,6 +102,7 @@ func (xc *XMPPConnector) identity() xmppclient.Identity {
 			xmppproto.NSRetract,
 			xmppproto.NSReply,
 			xmppproto.NSOOB,
+			xmppproto.NSStyling,
 		},
 	}
 	if xc.Config.OMEMO.Enabled {
@@ -128,6 +137,7 @@ func (c *XMPPClient) Connect(ctx context.Context) {
 }
 
 func (c *XMPPClient) Disconnect() {
+	defer c.saveArchivePosition(c.UserLogin.Log.WithContext(context.Background()))
 	c.runLock.Lock()
 	cancel, done := c.cancel, c.done
 	c.cancel, c.done = nil, nil
@@ -242,6 +252,7 @@ func (c *XMPPClient) serve(ctx context.Context, conn *xmppclient.Client) error {
 	defer cancel()
 	go c.afterConnect(ctx, conn)
 	go c.pingLoop(ctx, conn)
+	go c.archiveSaveLoop(ctx)
 	return conn.Serve(xmppclient.Handlers{
 		Message:    func(msg *xmppproto.Message) { c.handleMessage(ctx, msg) },
 		Presence:   func(pres *xmppproto.Presence) { c.handlePresence(ctx, pres) },
@@ -288,6 +299,7 @@ func (c *XMPPClient) afterConnect(ctx context.Context, conn *xmppclient.Client) 
 	}
 	c.UserLogin.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected})
 	go c.syncRosterGhosts(ctx)
+	go c.catchUpArchive(ctx, conn)
 	if c.omemo != nil {
 		go c.omemoPublish(ctx, conn)
 	}
@@ -339,6 +351,10 @@ func (c *XMPPClient) handleRosterItem(ctx context.Context, item xmppproto.Roster
 		c.roster[bare] = item
 	}
 	c.rosterLock.Unlock()
+	if item.Subscription == "from" || item.Subscription == "both" {
+		// Accepted, maybe from another client.
+		c.forgetSubscriptionRequest(bare)
+	}
 	if item.Subscription != "remove" && (!existed || old.Name != item.Name) {
 		c.updateGhostName(ctx, j.Bare())
 	}

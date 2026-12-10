@@ -150,16 +150,15 @@ func fileNameFromURL(u *url.URL) string {
 // uploadToMatrix uploads a file for a media message. An empty or generic
 // mimeType is guessed from the file name or content.
 func (c *XMPPClient) uploadToMatrix(ctx context.Context, portal *bridgev2.Portal, intent bridgev2.MatrixAPI, data []byte, fileName, mimeType string) (*event.MessageEventContent, error) {
-	if mimeType == "" || mimeType == "application/octet-stream" {
-		if byExt := mime.TypeByExtension(path.Ext(fileName)); byExt != "" {
-			mimeType = byExt
-		} else {
-			mimeType = http.DetectContentType(data)
-		}
+	if known := knownMediaType(fileName); known != "" {
+		mimeType = known
 	}
+	mimeType = detectMimeType(fileName, mimeType, data)
+	fileName = withExtension(fileName, mimeType)
 	content := &event.MessageEventContent{
-		MsgType: msgTypeForMime(mimeType),
-		Body:    fileName,
+		MsgType:  msgTypeForMime(mimeType),
+		Body:     fileName,
+		FileName: fileName,
 		Info: &event.FileInfo{
 			MimeType: mimeType,
 			Size:     len(data),
@@ -243,9 +242,8 @@ func (c *XMPPClient) uploadMatrixMedia(ctx context.Context, conn *xmppclient.Cli
 	if content.Info != nil {
 		mimeType = content.Info.MimeType
 	}
-	if mimeType == "" {
-		mimeType = http.DetectContentType(data)
-	}
+	mimeType = detectMimeType(fileName, mimeType, data)
+	fileName = withExtension(path.Base(fileName), mimeType)
 	if !encrypt {
 		return conn.Upload(ctx, service, c.Main.httpClient, fileName, mimeType, data)
 	}

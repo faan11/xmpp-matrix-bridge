@@ -27,6 +27,7 @@ const (
 	NSFallback    = "urn:xmpp:fallback:0"                   // XEP-0428
 	NSOOB         = "jabber:x:oob"                          // XEP-0066
 	NSHints       = "urn:xmpp:hints"                        // XEP-0334
+	NSStyling     = "urn:xmpp:styling:0"                    // XEP-0393
 	NSMUC         = "http://jabber.org/protocol/muc"
 	NSMUCUser     = "http://jabber.org/protocol/muc#user" // XEP-0045
 	NSMAM         = "urn:xmpp:mam:2"                      // XEP-0313
@@ -91,14 +92,19 @@ type Message struct {
 	NoStore   *Empty     `xml:"urn:xmpp:hints no-store"`
 	MUCUser   *MUCUserX  `xml:"http://jabber.org/protocol/muc#user x"`
 	Nick      *string    `xml:"http://jabber.org/protocol/nick nick"`
+	Unstyled  *Empty     `xml:"urn:xmpp:styling:0 unstyled"`
 
 	OMEMO      *OMEMOEncrypted `xml:"eu.siacs.conversations.axolotl encrypted"`
 	Encryption *EME            `xml:"urn:xmpp:eme:0 encryption"`
 	Event      *PubSubEvent    `xml:"http://jabber.org/protocol/pubsub#event event"`
 
-	// Undecryptable is set by the bridge, not read from XML: the message is
-	// OMEMO-encrypted and the body only explains why it couldn't be decrypted.
-	Undecryptable bool `xml:"-"`
+	// Fields set by the bridge, not part of the XML:
+	// Undecryptable marks an OMEMO message whose body only explains why it
+	// couldn't be decrypted; FromArchive marks a message fetched from the
+	// server archive (XEP-0313), with its archive ID.
+	Undecryptable bool   `xml:"-"`
+	FromArchive   bool   `xml:"-"`
+	ArchiveID     string `xml:"-"`
 }
 
 // Body is a <body/> element. Messages may carry one per language.

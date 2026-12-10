@@ -64,6 +64,9 @@ type Client struct {
 
 	queue     *queue
 	closeOnce sync.Once
+
+	archiveLock    sync.Mutex
+	archiveQueries map[string]*archiveCollector
 }
 
 // ErrAuth wraps errors caused by the server refusing the credentials.
@@ -108,6 +111,8 @@ func Dial(ctx context.Context, addr jid.JID, password string, cfg DialConfig, id
 		log:      log,
 		identity: identity,
 		queue:    newQueue(),
+
+		archiveQueries: make(map[string]*archiveCollector),
 	}
 	c.disco = c.buildDisco()
 	return c, nil
@@ -225,6 +230,12 @@ func (c *Client) handleXMPP(t xmlstream.TokenReadEncoder, start *xml.StartElemen
 		var msg xmppproto.Message
 		if err := d.Decode(&msg); err != nil {
 			c.log.Warn().Err(err).Msg("Failed to decode message stanza")
+			return nil
+		}
+		if isResult, err := c.collectArchiveResult(&msg); isResult {
+			if err != nil {
+				c.log.Warn().Err(err).Str("from", msg.From).Msg("Dropping archive result")
+			}
 			return nil
 		}
 		c.queue.push(&msg)
