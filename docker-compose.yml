@@ -1,0 +1,62 @@
+# Matrix <-> XMPP bridge with its Postgres database.
+# Setup: see "Docker Compose" in README.md. In short:
+#   cp .env.example .env                          # set POSTGRES_PASSWORD
+#   docker compose build
+#   docker compose run --rm xmpp-matrix-bridge    # copies the example config to data/config.yaml
+#   edit data/config.yaml
+#   docker compose run --rm xmpp-matrix-bridge    # generates data/registration.yaml
+#   register it in Synapse, restart Synapse, then: docker compose up -d
+
+services:
+  xmpp-matrix-bridge:
+    build: .
+    image: xmpp-matrix-bridge:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./data:/data
+    environment:
+      # Owner of the files in ./data. Set them to your own user to edit the config without sudo.
+      UID: ${BRIDGE_UID:-1337}
+      GID: ${BRIDGE_GID:-1337}
+      # Overrides database.uri in config.yaml (env_config_prefix: XMPPBRIDGE_).
+      XMPPBRIDGE_DATABASE__URI: postgres://xmppbridge:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres/xmppbridge?sslmode=disable
+    ports:
+      # For a Synapse running on the host: appservice.address = http://localhost:29345
+      - "127.0.0.1:29345:29345"
+    extra_hosts:
+      # Lets the bridge reach a Synapse on the host as http://host.docker.internal:8008
+      - "host.docker.internal:host-gateway"
+    # For a Synapse running in another Compose project, join its network instead and use
+    # homeserver.address = http://<synapse service>:8008 and
+    # appservice.address = http://xmpp-matrix-bridge:29345 (uncomment both blocks below).
+    # networks:
+    #   - default
+    #   - matrix
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: xmppbridge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: xmppbridge
+      # mautrix bridges expect the C collation.
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --lc-collate=C --lc-ctype=C
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U xmppbridge -d xmppbridge"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres:
+
+# networks:
+#   matrix:
+#     external: true
+#     name: matrix   # the name of Synapse's network (docker network ls)

@@ -1,0 +1,29 @@
+# Displayname template for XMPP users.
+# .Name is the name in your roster (or the contact's vCard name if they're not in it),
+# .Nick is the nickname the contact chose (XEP-0172), .JID is their bare JID.
+displayname_template: '{{or .Name .Nick .JID}} (XMPP)'
+
+# Resource the bridge binds on each account. A short random suffix is added per login
+# so that two logins never collide.
+resource: matrix-bridge
+
+# Presence the bridge sends after connecting. The server only routes chat messages
+# to resources that sent a presence, so the bridge always sends one.
+presence:
+    # Empty for "available", or one of away, chat, dnd, xa.
+    show: ""
+    status: ""
+    # Resources with a higher priority are preferred for messages sent to the bare JID.
+    # Carbons (XEP-0280) still deliver everything to the bridge.
+    priority: 0
+
+# Interval between XEP-0199 pings to the server, to notice dead connections.
+ping_interval: 60s
+
+# Skip TLS certificate checks when connecting to XMPP servers. Only for testing.
+insecure_skip_verify: false
+
+# Allow fetching attachments from (and uploading to) loopback, private and link-local
+# addresses. Attachment URLs come from remote users, so keep this off unless the XMPP
+# server's upload service is on a private network.
+media_allow_private_ips: false

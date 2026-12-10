@@ -1,0 +1,16 @@
+# Go caches kept inside the project by env.sh
+/.go/
+# Reference checkouts of mautrix-whatsapp and mautrix-go
+/_ref/
+
+/xmpp-matrix-bridge
+*.yaml
+!pkg/connector/example-config.yaml
+!config.example.yaml
+
+# Docker Compose state and secrets
+/data/
+/.env
+*.db*
+*.log
+*.bak

@@ -1,0 +1,11 @@
+# Only cmd/, pkg/, go.mod, go.sum, docker-run.sh and config.example.yaml are needed.
+.go
+_ref
+data
+.env
+.claude
+xmpp-matrix-bridge
+*.db*
+*.log
+.github
+.tmp

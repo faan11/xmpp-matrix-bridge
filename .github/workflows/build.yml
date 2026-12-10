@@ -1,0 +1,75 @@
+name: Build
+
+on: [push, pull_request]
+
+env:
+  GOTOOLCHAIN: local
+  GOEXPERIMENT: jsonv2
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: ["1.26", "1.27"]
+    name: Build and test (Go ${{ matrix.go-version }})
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go-version }}
+          cache: true
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l cmd pkg)"
+          if [ -n "$unformatted" ]; then
+            echo "Run gofmt -w on:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Check go.mod is tidy
+        run: go mod tidy -diff
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          go build -o xmpp-matrix-bridge \
+            -ldflags "-X main.Commit=${{ github.sha }} -X main.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            ./cmd/xmpp-matrix-bridge
+          ./xmpp-matrix-bridge --version
+
+      - name: Upload binary
+        if: matrix.go-version == '1.27'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xmpp-matrix-bridge-linux-amd64
+          path: xmpp-matrix-bridge
+
+  docker:
+    runs-on: ubuntu-latest
+    name: Docker image
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check docker-compose.yml
+        run: POSTGRES_PASSWORD=ci docker compose config --quiet
+
+      - name: Build image
+        run: docker build --build-arg VERSION_COMMIT=${{ github.sha }} -t xmpp-matrix-bridge:ci .
+
+      - name: Check the image runs
+        run: docker run --rm xmpp-matrix-bridge:ci /usr/bin/xmpp-matrix-bridge --version
