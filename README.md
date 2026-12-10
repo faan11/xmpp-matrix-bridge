@@ -35,13 +35,16 @@ machine that runs it. To build from source instead, use `docker compose build`.
    first start copies [`config.example.yaml`](config.example.yaml) to
    `data/config.yaml` and stops. (Use `run --rm` for this step and step 4: with
    `up`, the restart policy would start the container again right away.)
-3. Edit `data/config.yaml`: at least `homeserver.domain`,
-   `homeserver.address`, `appservice.address` and `bridge.permissions`.
-   * Synapse on the host: `homeserver.address: http://host.docker.internal:8008`,
+3. Set Synapse's address, as seen from the bridge container, with
+   `SYNAPSE_ADDRESS` in `.env` (or `homeserver.address` in the config), and edit
+   `data/config.yaml`: at least `homeserver.domain`, `appservice.address` and
+   `bridge.permissions`.
+   * Synapse on the host: `SYNAPSE_ADDRESS=http://host.docker.internal:8008`,
      `appservice.address: http://localhost:29345` (the port is published on 127.0.0.1).
    * Synapse in another Compose project: uncomment the `networks` blocks in
-     `docker-compose.yml`, then use `http://<synapse service>:8008` and
-     `http://xmpp-matrix-bridge:29345`.
+     `docker-compose.yml`, then use `SYNAPSE_ADDRESS=http://<synapse service>:8008`
+     and `appservice.address: http://xmpp-matrix-bridge:29345`.
+   * Synapse elsewhere: `SYNAPSE_ADDRESS=https://matrix.example.com`.
 4. `docker compose run --rm xmpp-matrix-bridge`: the second start writes
    `data/registration.yaml` and stops.
    Add it to `app_service_config_files` in Synapse's `homeserver.yaml` and restart Synapse.
@@ -50,10 +53,19 @@ machine that runs it. To build from source instead, use `docker compose build`.
    [double puppeting](https://docs.mau.fi/bridges/general/double-puppeting.html)).
 6. `docker compose up -d`, and `docker compose logs -f xmpp-matrix-bridge` to follow it.
 
-The database URI isn't read from `config.yaml`: the Compose file sets it through
-`XMPPBRIDGE_DATABASE__URI` (`env_config_prefix` in the config), so the password
-only lives in `.env`. Any other option can be set the same way, e.g.
-`XMPPBRIDGE_HOMESERVER__DOMAIN`.
+Container parameters (environment variables):
+
+* `SYNAPSE_ADDRESS`: overrides `homeserver.address`; when empty, the config value is used.
+* `XMPPBRIDGE_DATABASE__URI`: set by the Compose file from `POSTGRES_PASSWORD`, so the
+  password only lives in `.env`; the `database.uri` in the config is ignored.
+* Any other option can be set as `XMPPBRIDGE_<SECTION>__<KEY>`, e.g.
+  `XMPPBRIDGE_HOMESERVER__DOMAIN` (`env_config_prefix` in the config enables this).
+* `UID`/`GID` (`BRIDGE_UID`/`BRIDGE_GID` in `.env`): owner of the files in `data/`.
+
+Private CAs: if the XMPP server or Synapse uses a certificate from your own CA,
+put the CA certificate (PEM, `.crt` extension) in a `certs/` folder and uncomment
+the `./certs:/usr/local/share/ca-certificates:ro` volume. The container runs
+`update-ca-certificates` at every start, so the bridge trusts it.
 
 ## Usage
 

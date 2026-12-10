@@ -37,6 +37,8 @@ FROM alpine:3.24
 ENV UID=1337 \
     GID=1337
 
+# ca-certificates provides update-ca-certificates, which docker-run.sh runs at
+# startup to trust extra CAs mounted in /usr/local/share/ca-certificates.
 RUN apk add --no-cache su-exec ca-certificates bash yq-go
 
 COPY --from=builder /usr/bin/xmpp-matrix-bridge /usr/bin/xmpp-matrix-bridge

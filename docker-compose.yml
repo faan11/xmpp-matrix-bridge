@@ -19,20 +19,26 @@ services:
         condition: service_healthy
     volumes:
       - ./data:/data
+      # Extra CA certificates (*.crt, PEM) to trust, e.g. for an XMPP server or Synapse
+      # with a private CA. They're added with update-ca-certificates at startup.
+      # - ./certs:/usr/local/share/ca-certificates:ro
     environment:
       # Owner of the files in ./data. Set them to your own user to edit the config without sudo.
       UID: ${BRIDGE_UID:-1337}
       GID: ${BRIDGE_GID:-1337}
       # Overrides database.uri in config.yaml (env_config_prefix: XMPPBRIDGE_).
       XMPPBRIDGE_DATABASE__URI: postgres://xmppbridge:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres/xmppbridge?sslmode=disable
+      # Synapse's address as seen from this container. When set, it overrides
+      # homeserver.address in data/config.yaml; when empty, the config value is used.
+      SYNAPSE_ADDRESS: ${SYNAPSE_ADDRESS:-}
     ports:
       # For a Synapse running on the host: appservice.address = http://localhost:29345
       - "127.0.0.1:29345:29345"
     extra_hosts:
-      # Lets the bridge reach a Synapse on the host as http://host.docker.internal:8008
+      # Lets the bridge reach a Synapse on the host: SYNAPSE_ADDRESS=http://host.docker.internal:8008
       - "host.docker.internal:host-gateway"
     # For a Synapse running in another Compose project, join its network instead and use
-    # homeserver.address = http://<synapse service>:8008 and
+    # SYNAPSE_ADDRESS=http://<synapse service>:8008 and
     # appservice.address = http://xmpp-matrix-bridge:29345 (uncomment both blocks below).
     # networks:
     #   - default
